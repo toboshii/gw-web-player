@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GW WASM Downloader</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0d1117;
+      color: #e6edf3;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 0.25rem; color: #58a6ff; }
+    .subtitle { font-size: 0.85rem; color: #8b949e; margin-bottom: 2rem; }
+    .card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 1.5rem;
+      width: 100%;
+      max-width: 640px;
+      margin-bottom: 1rem;
+    }
+    .card h2 { font-size: 1rem; color: #c9d1d9; margin-bottom: 1rem; }
+    label { display: block; font-size: 0.8rem; color: #8b949e; margin-bottom: 0.3rem; }
+    input, textarea, select {
+      width: 100%;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #e6edf3;
+      padding: 0.5rem 0.75rem;
+      font-size: 0.85rem;
+      font-family: 'Consolas', monospace;
+      outline: none;
+    }
+    input:focus, textarea:focus, select:focus { border-color: #58a6ff; }
+    textarea { resize: vertical; min-height: 100px; }
+    .row { display: flex; gap: 0.75rem; margin-bottom: 0.75rem; }
+    .row > * { flex: 1; }
+    .field { margin-bottom: 0.75rem; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.55rem 1.2rem;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.85; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: #238636; color: #fff; }
+    .btn-secondary { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
+    .btn-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+    .progress-wrap {
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      height: 8px;
+      overflow: hidden;
+      margin: 0.75rem 0 0.4rem;
+    }
+    .progress-bar {
+      height: 100%;
+      background: #238636;
+      transition: width 0.15s;
+      width: 0%;
+    }
+    .progress-bar.indeterminate {
+      width: 30%;
+      animation: slide 1.2s ease-in-out infinite;
+    }
+    @keyframes slide {
+      0%   { transform: translateX(-150%); }
+      100% { transform: translateX(400%); }
+    }
+    .status {
+      font-size: 0.8rem;
+      color: #8b949e;
+      min-height: 1.2em;
+    }
+    .status.error { color: #f85149; }
+    .status.success { color: #3fb950; }
+    .log {
+      font-family: 'Consolas', monospace;
+      font-size: 0.75rem;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 0.75rem;
+      max-height: 200px;
+      overflow-y: auto;
+      color: #8b949e;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 2em;
+      font-size: 0.7rem;
+      font-weight: 600;
+      margin-left: 0.4rem;
+    }
+    .badge-blue { background: #1f4068; color: #79c0ff; }
+    .badge-green { background: #1b4332; color: #3fb950; }
+    .hint {
+      font-size: 0.75rem;
+      color: #6e7681;
+      margin-top: 0.3rem;
+    }
+    details summary { cursor: pointer; font-size: 0.85rem; color: #58a6ff; margin-bottom: 0.75rem; }
+    #file-list { margin-top: 0.5rem; }
+    .file-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.4rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.8rem;
+    }
+    .file-item:nth-child(odd) { background: #0d1117; }
+    .file-name { font-family: monospace; color: #c9d1d9; }
+    .file-size { color: #8b949e; font-size: 0.75rem; white-space: nowrap; margin-left: 0.5rem; }
+    .file-dl { background: none; border: 1px solid #30363d; color: #79c0ff; border-radius: 4px; padding: 0.2rem 0.5rem; cursor: pointer; font-size: 0.7rem; }
+    .file-dl:hover { border-color: #58a6ff; }
+  </style>
+</head>
+<body>
+  <h1>GW WASM Downloader</h1>
+  <p class="subtitle">Downloads Gw.wasm (and other files) from the ArenaNet patching CDN</p>
+
+  <!-- Config -->
+  <div class="card">
+    <h2>Configuration</h2>
+    <div class="field">
+      <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
+        <input type="checkbox" id="use-proxy" style="width:auto;accent-color:#238636"> Use serve.py proxy
+        <span class="badge badge-green">no CORS</span>
+      </label>
+      <p class="hint" id="proxy-hint"></p>
+    </div>
+    <div id="direct-fields">
+      <div class="row">
+        <div class="field">
+          <label>Patching Server URL</label>
+          <input type="text" id="base-url" value="https://patching.1.arenanetworks.com/" />
+        </div>
+      </div>
+      <div class="field">
+        <label>Access Key Header <span class="badge badge-blue">X-Access-Key</span></label>
+        <input type="text" id="access-key" value="" />
+      </div>
+    </div>
+    <div class="row">
+      <div class="field">
+        <label>Concurrent chunk fetches</label>
+        <select id="concurrency">
+          <option value="4">4</option>
+          <option value="8" selected>8 (default)</option>
+          <option value="16">16</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>WASM variant</label>
+        <select id="wasm-variant">
+          <option value="Gw.wasm" selected>Gw.wasm (standard)</option>
+          <option value="Gw.jspi.wasm">Gw.jspi.wasm (JSPI)</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <!-- Quick Download -->
+  <div class="card">
+    <h2>Quick Download — Latest WASM</h2>
+    <div class="btn-row">
+      <button class="btn btn-primary" id="btn-fetch-manifest">Fetch Manifest</button>
+      <button class="btn btn-secondary" id="btn-download-wasm" disabled>Download WASM</button>
+    </div>
+    <div class="progress-wrap"><div class="progress-bar" id="progress-bar"></div></div>
+    <div class="status" id="status-text">Ready — click "Fetch Manifest" to begin.</div>
+    <div style="margin-top:0.75rem">
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <!-- File Browser -->
+  <div class="card" id="file-browser" style="display:none">
+    <h2>File Browser <span class="badge badge-green" id="file-count"></span></h2>
+    <div class="field">
+      <input type="text" id="file-filter" placeholder="Filter files (e.g. .wasm, Gw, version)" />
+    </div>
+    <div id="file-list"></div>
+  </div>
+
+  <!-- Older Versions -->
+  <div class="card">
+    <details>
+      <summary>Older Versions — Paste a saved manifest JSON</summary>
+      <div class="field">
+        <label>Manifest JSON</label>
+        <textarea id="manual-manifest" placeholder='Paste a previously saved manifest.json here to download WASM from that snapshot...'></textarea>
+        <p class="hint">
+          The server only serves the latest build. To download an older version, paste a previously captured
+          <code>manifest.json</code> response here. The chunk hashes in it will be fetched from the same CDN
+          (chunks are content-addressed and never deleted as long as they are referenced).
+        </p>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-secondary" id="btn-use-manual-manifest">Load This Manifest</button>
+        <button class="btn btn-secondary" id="btn-save-manifest" disabled>Save Current Manifest to File</button>
+      </div>
+    </details>
+  </div>
+
+  <p style="font-size:0.72rem;color:#484f58;margin-top:1rem;text-align:center">
+    Enable "Use serve.py proxy" to route all CDN requests through the local server — no CORS issues, any browser.
+    Direct mode requires the browser to allow cross-origin requests to ArenaNet.
+  </p>
+
+  <script>
+    // ─── State ──────────────────────────────────────────────────────────────────
+    let currentManifest = null;   // parsed manifest JSON object
+    let allFiles = [];            // flat list of { path, size, chunkHashes }
+
+    // ─── DOM refs ───────────────────────────────────────────────────────────────
+    const $useProxy       = document.getElementById('use-proxy');
+    const $directFields   = document.getElementById('direct-fields');
+    const $proxyHint      = document.getElementById('proxy-hint');
+    const $baseUrl        = document.getElementById('base-url');
+    const $accessKey      = document.getElementById('access-key');
+    const $concurrency    = document.getElementById('concurrency');
+
+    // ─── Proxy toggle ────────────────────────────────────────────────────────────
+    function applyProxyToggle() {
+      const proxy = $useProxy.checked;
+      $directFields.style.display = proxy ? 'none' : '';
+      $proxyHint.textContent = proxy
+        ? `Routing via ${location.origin}/cdn/ — serve.py must be running.`
+        : '';
+    }
+    // Auto-enable proxy when page is served from serve.py (not file://)
+    if (location.protocol !== 'file:') $useProxy.checked = true;
+    applyProxyToggle();
+    $useProxy.addEventListener('change', applyProxyToggle);
+
+    // Populate access key from server config (loaded from .env)
+    if (location.protocol !== 'file:') {
+      fetch('/config').then(r => r.json()).then(cfg => {
+        if (cfg.accessKey) document.getElementById('access-key').value = cfg.accessKey;
+      }).catch(() => {});
+    }
+    const $wasmVariant    = document.getElementById('wasm-variant');
+    const $btnFetch       = document.getElementById('btn-fetch-manifest');
+    const $btnDownload    = document.getElementById('btn-download-wasm');
+    const $progress       = document.getElementById('progress-bar');
+    const $status         = document.getElementById('status-text');
+    const $log            = document.getElementById('log');
+    const $fileBrowser    = document.getElementById('file-browser');
+    const $fileList       = document.getElementById('file-list');
+    const $fileFilter     = document.getElementById('file-filter');
+    const $fileCount      = document.getElementById('file-count');
+    const $manualManifest = document.getElementById('manual-manifest');
+    const $btnUsManifest  = document.getElementById('btn-use-manual-manifest');
+    const $btnSave        = document.getElementById('btn-save-manifest');
+
+    // ─── Logging ────────────────────────────────────────────────────────────────
+    function log(msg) {
+      const ts = new Date().toTimeString().slice(0,8);
+      $log.textContent += `[${ts}] ${msg}\n`;
+      $log.scrollTop = $log.scrollHeight;
+    }
+
+    function setStatus(msg, type = '') {
+      $status.textContent = msg;
+      $status.className = 'status' + (type ? ' ' + type : '');
+    }
+
+    function setProgress(fraction, indeterminate = false) {
+      $progress.classList.toggle('indeterminate', indeterminate);
+      if (!indeterminate) $progress.style.width = (fraction * 100).toFixed(1) + '%';
+    }
+
+    // ─── Helpers ────────────────────────────────────────────────────────────────
+    function getHeaders() {
+      if ($useProxy.checked) return {}; // proxy injects X-Access-Key server-side
+      const key = $accessKey.value.trim();
+      return key ? { 'X-Access-Key': key } : {};
+    }
+
+    function baseUrl() {
+      if ($useProxy.checked) return `${location.origin}/cdn/`;
+      let u = $baseUrl.value.trim();
+      if (!u.endsWith('/')) u += '/';
+      return u;
+    }
+
+    function fmtBytes(n) {
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(2) + ' MB';
+    }
+
+    // ─── Manifest parsing ────────────────────────────────────────────────────────
+    // Returns flat array of { path, size, chunkHashes }
+    function parseManifest(manifest) {
+      // eslint-disable-next-line eqeqeq — version may be string "1" or number 1
+      if (manifest.version != 1) throw new Error(`Unsupported manifest version: ${manifest.version}`);
+      const { compressionMode, chunkSize } = manifest;
+
+      // Build directory index
+      const dirs = ['']; // index 0 = root path ""
+      if (manifest.directories) {
+        for (const d of manifest.directories) {
+          const parentPath = d.parentIndex ? dirs[d.parentIndex] : '';
+          dirs.push(parentPath ? `${parentPath}/${d.name}` : d.name);
+        }
+      }
+
+      const files = [];
+      if (manifest.files) {
+        for (const f of manifest.files) {
+          const parentPath = f.parentIndex ? dirs[f.parentIndex] : '';
+          const path = parentPath ? `${parentPath}/${f.name}` : f.name;
+          files.push({ path, name: f.name, size: f.size, chunkHashes: f.chunkHashes });
+        }
+      }
+
+      return { compressionMode, chunkSize, files };
+    }
+
+    // ─── Chunk fetching ──────────────────────────────────────────────────────────
+    async function fetchChunk(hash, compressionMode) {
+      const url = baseUrl() + hash + '.bin';
+      const resp = await fetch(url, { method: 'GET', headers: getHeaders() });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status} for chunk ${hash}`);
+      if (compressionMode === 'gzip') {
+        const ds = new DecompressionStream('gzip');
+        const body = resp.body.pipeThrough(ds);
+        const buf = await new Response(body).arrayBuffer();
+        return new Uint8Array(buf);
+      }
+      return new Uint8Array(await resp.arrayBuffer());
+    }
+
+    // Pool-limited parallel chunk download
+    async function downloadChunks(chunkHashes, compressionMode, onProgress) {
+      const MAX = parseInt($concurrency.value, 10);
+      const results = new Array(chunkHashes.length);
+      let completed = 0;
+
+      // Run in batches using a semaphore-like queue
+      const queue = chunkHashes.map((hash, idx) => ({ hash, idx }));
+      const active = new Set();
+
+      await new Promise((resolve, reject) => {
+        function pump() {
+          while (active.size < MAX && queue.length > 0) {
+            const { hash, idx } = queue.shift();
+            const p = fetchChunk(hash, compressionMode).then(data => {
+              results[idx] = data;
+              completed++;
+              onProgress(completed / chunkHashes.length);
+              active.delete(p);
+              pump();
+              if (active.size === 0 && queue.length === 0) resolve();
+            }).catch(err => {
+              active.delete(p);
+              reject(err);
+            });
+            active.add(p);
+          }
+        }
+        pump();
+        if (active.size === 0) resolve(); // no chunks
+      });
+
+      return results;
+    }
+
+    // Assemble chunks into final Uint8Array
+    function assembleFile(chunks, totalSize) {
+      const out = new Uint8Array(totalSize);
+      let offset = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.length;
+      }
+      return out;
+    }
+
+    // Trigger browser download
+    function triggerDownload(data, filename, mimeType = 'application/octet-stream') {
+      const blob = new Blob([data], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    }
+
+    // ─── Fetch Manifest ──────────────────────────────────────────────────────────
+    async function fetchManifest() {
+      $btnFetch.disabled = true;
+      $btnDownload.disabled = true;
+      $btnSave.disabled = true;
+      setProgress(0, true);
+      setStatus('Fetching manifest…');
+      log(`GET ${baseUrl()}manifest.json`);
+
+      try {
+        const resp = await fetch(baseUrl() + 'manifest.json', {
+          headers: getHeaders(),
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
+        const json = await resp.json();
+        loadManifest(json);
+      } catch (e) {
+        log(`Error: ${e.message}`);
+        setStatus(`Failed to fetch manifest: ${e.message}`, 'error');
+        setProgress(0);
+      } finally {
+        $btnFetch.disabled = false;
+      }
+    }
+
+    function loadManifest(json) {
+      try {
+        const parsed = parseManifest(json);
+        currentManifest = json;
+        allFiles = parsed.files;
+
+        log(`Manifest loaded — compression: ${parsed.compressionMode}, chunkSize: ${fmtBytes(parsed.chunkSize)}, files: ${allFiles.length}`);
+
+        const wasmFile = allFiles.find(f => f.name === $wasmVariant.value) ||
+                         allFiles.find(f => f.name === 'Gw.wasm');
+        if (wasmFile) {
+          log(`Found ${wasmFile.path} — ${fmtBytes(wasmFile.size)} — ${wasmFile.chunkHashes.length} chunk(s)`);
+          setStatus(`Manifest loaded. ${wasmFile.path} (${fmtBytes(wasmFile.size)}) ready to download.`, 'success');
+        } else {
+          log('Warning: no Gw.wasm found in manifest');
+          setStatus('Manifest loaded but Gw.wasm not found. Browse files below.', 'error');
+        }
+
+        setProgress(1);
+        $btnDownload.disabled = false;
+        $btnSave.disabled = false;
+
+        renderFileList();
+      } catch (e) {
+        log(`Parse error: ${e.message}`);
+        setStatus(`Invalid manifest: ${e.message}`, 'error');
+        setProgress(0);
+      }
+    }
+
+    // ─── Download WASM ───────────────────────────────────────────────────────────
+    async function downloadWasm(file) {
+      if (!file) {
+        setStatus('WASM file not found in manifest', 'error');
+        return;
+      }
+
+      const { compressionMode } = parseManifest(currentManifest);
+
+      log(`Starting download: ${file.path} (${file.chunkHashes.length} chunks, ${fmtBytes(file.size)})`);
+      setStatus(`Downloading ${file.path}…`);
+      setProgress(0);
+      $btnDownload.disabled = true;
+      $btnFetch.disabled = true;
+
+      try {
+        const chunks = await downloadChunks(file.chunkHashes, compressionMode, (frac) => {
+          const pct = (frac * 100).toFixed(0);
+          setProgress(frac);
+          setStatus(`Downloading chunks… ${pct}% (${Math.round(frac * file.chunkHashes.length)}/${file.chunkHashes.length})`);
+        });
+
+        log('Assembling file…');
+        setStatus('Assembling…');
+        const data = assembleFile(chunks, file.size);
+
+        log(`Download complete — ${fmtBytes(data.byteLength)}`);
+        setStatus(`Done! Saving ${file.name} (${fmtBytes(data.byteLength)})`, 'success');
+        triggerDownload(data, file.name, 'application/wasm');
+        setProgress(1);
+      } catch (e) {
+        log(`Error: ${e.message}`);
+        setStatus(`Download failed: ${e.message}`, 'error');
+        setProgress(0);
+      } finally {
+        $btnDownload.disabled = false;
+        $btnFetch.disabled = false;
+      }
+    }
+
+    // ─── File Browser ────────────────────────────────────────────────────────────
+    function renderFileList(filter = '') {
+      const lc = filter.toLowerCase();
+      const visible = filter ? allFiles.filter(f => f.path.toLowerCase().includes(lc)) : allFiles;
+
+      $fileCount.textContent = `${visible.length} / ${allFiles.length} files`;
+      $fileBrowser.style.display = 'block';
+
+      $fileList.innerHTML = '';
+      for (const f of visible.slice(0, 200)) {
+        const div = document.createElement('div');
+        div.className = 'file-item';
+        div.innerHTML = `
+          <span class="file-name">${escHtml(f.path)}</span>
+          <span style="display:flex;align-items:center;gap:0.4rem">
+            <span class="file-size">${fmtBytes(f.size)}</span>
+            <button class="file-dl" data-path="${escHtml(f.path)}">↓</button>
+          </span>`;
+        $fileList.appendChild(div);
+      }
+      if (visible.length > 200) {
+        const note = document.createElement('div');
+        note.style.cssText = 'text-align:center;padding:0.5rem;font-size:0.75rem;color:#6e7681';
+        note.textContent = `… and ${visible.length - 200} more. Refine filter to see them.`;
+        $fileList.appendChild(note);
+      }
+
+      $fileList.addEventListener('click', e => {
+        const btn = e.target.closest('.file-dl');
+        if (btn) downloadFile(btn.dataset.path);
+      });
+    }
+
+    async function downloadFile(path) {
+      const file = allFiles.find(f => f.path === path);
+      if (!file) return;
+      const { compressionMode } = parseManifest(currentManifest);
+
+      log(`Downloading ${path} (${fmtBytes(file.size)}, ${file.chunkHashes.length} chunks)…`);
+      setStatus(`Downloading ${path}…`);
+      setProgress(0);
+
+      try {
+        const chunks = await downloadChunks(file.chunkHashes, compressionMode, frac => {
+          setProgress(frac);
+          setStatus(`Downloading ${path}… ${(frac * 100).toFixed(0)}%`);
+        });
+        const data = assembleFile(chunks, file.size);
+        triggerDownload(data, file.name);
+        setStatus(`Saved ${file.name} (${fmtBytes(data.byteLength)})`, 'success');
+        setProgress(1);
+        log(`Done: ${path}`);
+      } catch (e) {
+        log(`Error downloading ${path}: ${e.message}`);
+        setStatus(`Download failed: ${e.message}`, 'error');
+        setProgress(0);
+      }
+    }
+
+    function escHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // ─── Save manifest to file ────────────────────────────────────────────────────
+    function saveManifest() {
+      const json = JSON.stringify(currentManifest, null, 2);
+      const ts = new Date().toISOString().slice(0,19).replace(/[T:]/g,'-');
+      triggerDownload(new TextEncoder().encode(json), `manifest-${ts}.json`, 'application/json');
+      log(`Manifest saved as manifest-${ts}.json — paste it in "Older Versions" later to re-download this build.`);
+    }
+
+    // ─── Wire up events ──────────────────────────────────────────────────────────
+    $btnFetch.addEventListener('click', fetchManifest);
+
+    $btnDownload.addEventListener('click', () => {
+      if (!currentManifest) return;
+      const variant = $wasmVariant.value;
+      const file = allFiles.find(f => f.name === variant) || allFiles.find(f => f.name === 'Gw.wasm');
+      downloadWasm(file);
+    });
+
+    $btnSave.addEventListener('click', saveManifest);
+
+    $btnUsManifest.addEventListener('click', () => {
+      try {
+        const json = JSON.parse($manualManifest.value.trim());
+        log('Loading manually pasted manifest…');
+        loadManifest(json);
+      } catch (e) {
+        setStatus(`Invalid JSON: ${e.message}`, 'error');
+      }
+    });
+
+    $fileFilter.addEventListener('input', () => {
+      if (allFiles.length > 0) renderFileList($fileFilter.value);
+    });
+
+    // Re-check selected variant when changed
+    $wasmVariant.addEventListener('change', () => {
+      if (!currentManifest) return;
+      const variant = $wasmVariant.value;
+      const file = allFiles.find(f => f.name === variant);
+      if (file) {
+        setStatus(`Selected ${file.path} (${fmtBytes(file.size)})`, 'success');
+      } else {
+        setStatus(`${variant} not found in current manifest`, 'error');
+      }
+    });
+  </script>
+</body>
+</html>

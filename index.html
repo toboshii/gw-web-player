@@ -1,0 +1,1483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>Guild Wars</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: #000;
+      overflow: hidden;
+      font-family: Tahoma, sans-serif;
+    }
+
+    /* ── Launcher overlay ──────────────────────────────────────────── */
+    #launcher {
+      position: fixed; inset: 0;
+      background: #000;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 1.2rem;
+      overflow-y: auto;          /* scroll if content is taller than screen */
+      padding: 2rem 1rem;
+      z-index: 100;
+      transition: opacity 0.4s;
+    }
+    #launcher.hidden { opacity: 0; pointer-events: none; }
+    #launcher-logo { width: 160px; flex-shrink: 0; }
+    #launcher h1 { color: #fe0000; font-size: 1.4rem; letter-spacing: 0.05em; margin: 0; }
+
+    .launch-card {
+      background: #0a0a0a;
+      border: 2px solid #3a0000;
+      border-radius: 6px;
+      padding: 1.5rem 2rem;
+      width: min(340px, 100%);   /* never wider than the viewport */
+      display: flex; flex-direction: column; gap: 0.9rem;
+      flex-shrink: 0;
+    }
+    .launch-card label { color: #888; font-size: 0.75rem; display: block; margin-bottom: 0.25rem; }
+    .launch-card select, .launch-card input {
+      width: 100%; background: #111; border: 1px solid #333; color: #ddd;
+      padding: 0.45rem 0.6rem; border-radius: 4px; font-size: 0.85rem;
+    }
+    .launch-card select:focus, .launch-card input:focus { border-color: #555; outline: none; }
+
+    .btn-row { display: flex; gap: 0.5rem; }
+    .btn {
+      flex: 1; padding: 0.6rem 1rem; border: none; border-radius: 4px;
+      cursor: pointer; font-size: 0.9rem; font-weight: 700; outline: none;
+      transition: filter 0.15s;
+    }
+    .btn:hover { filter: brightness(1.15); }
+    .btn:active { filter: brightness(0.9); }
+    .btn-red    { background: #fe0000; color: #fff; }
+    .btn-dark   { background: #1e1e1e; color: #aaa; border: 1px solid #333; }
+
+    .hint-text { font-size: 0.72rem; color: #444; text-align: center; line-height: 1.4; }
+    .hint-text a { color: #666; }
+
+    /* ── Game container ────────────────────────────────────────────── */
+    #canvas {
+      position: absolute; top: 0; left: 0;
+      width: 100%; height: 100%;
+      border: 0; background: #000;
+      -webkit-tap-highlight-color: rgba(0,0,0,0);
+      -webkit-focus-ring-color: rgba(0,0,0,0);
+      outline: none;
+    }
+
+    .osk-input-container {
+      /* Sits at the bottom of the screen so the input is visible above the
+         software keyboard on mobile. Invisible until the game activates it. */
+      position: fixed; left: 0; right: 0; bottom: 0;
+      padding: 0.5rem;
+      background: rgba(0,0,0,0.75);
+      display: flex; flex-direction: column;
+      align-items: center;
+      z-index: -1;
+    }
+    .osk-input-container:focus-within { z-index: 10; }
+    .osk-input {
+      color: #fff; background: rgb(25%,25%,25%);
+      border: 2px solid rgb(40%,40%,40%);
+      border-radius: 4px; outline: none;
+      width: 100%; font-size: 1.25rem; resize: none;
+    }
+    .osk-input:focus { border-width: 4px; }
+
+    /* ── Loading bar ───────────────────────────────────────────────── */
+    #loading {
+      position: absolute; inset: 0;
+      background: #000;
+      display: flex; flex-direction: column;
+      justify-content: center; align-items: center;
+      user-select: none; -webkit-user-select: none;
+      pointer-events: none;
+    }
+    #loading.hide { display: none; }
+    #loading-logo { width: 200px; margin-bottom: 1.5rem; }
+    #loading-bar  { width: 374px; height: 18px; display: flex; }
+    #loading-bar-container {
+      width: 100%; border: 4px solid #fe0000; position: relative;
+    }
+    #loading-bar-fill {
+      width: 0%; height: 100%; background: #fe0000;
+      transition: width 0.1s linear;
+    }
+    #loading-text {
+      width: 374px; color: #fe0000; position: relative; top: 4px;
+      height: 0; white-space: nowrap; font-size: 1.4em;
+    }
+    #loading-retry-button {
+      visibility: hidden; background: #fe0000; color: #fff;
+      border: none; border-radius: 3px; cursor: pointer;
+      padding: 0.5rem 2rem; position: relative; top: 50px;
+      pointer-events: auto;
+    }
+
+    /* ── Error dialog ──────────────────────────────────────────────── */
+    #error-dialog-overlay {
+      display: none; position: absolute; inset: 0;
+      background: rgba(0,0,0,0.75);
+      align-items: center; justify-content: center; z-index: 50;
+    }
+    #error-dialog-overlay.show { display: flex; }
+    #dialog-box {
+      display: flex; flex-direction: column; align-items: stretch;
+      width: 40rem; color: #fff; background: #000;
+      border: 2px solid #fe0000; border-radius: 5px;
+    }
+    #dialog-title  { border-bottom: 2px solid #fe0000; padding: 5px; }
+    #dialog-body   { display: flex; flex-direction: column; padding: 10px; gap: 10px; }
+    #dialog-actions { display: flex; justify-content: space-between; align-items: start; gap: 10px; }
+    .dialog-button {
+      background: #fe0000; color: #fff; border: none;
+      border-radius: 3px; cursor: pointer; padding: .5rem 2rem;
+    }
+    #dialog-details-area { height: 10rem; resize: none; display: none; }
+
+    /* ── HUD overlay ──────────────────────────────────────────────── */
+    #hud {
+      position: fixed; top: 8px; right: 8px;
+      display: none; align-items: center; gap: 6px;
+      z-index: 60;
+      /* Items slide in from the right; toggle button is always rightmost */
+      flex-direction: row-reverse;
+    }
+    #hud.show { display: flex; }
+
+    #hud-toggle {
+      width: 32px; height: 32px;
+      background: rgba(0,0,0,0.65); border: 1px solid #555;
+      color: #ccc; border-radius: 50%; cursor: pointer;
+      font-size: 1rem; line-height: 1;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0; z-index: 1; outline: none;
+      transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+    #hud-toggle.open { border-color: #79c0ff; color: #79c0ff; background: rgba(121,192,255,0.12); }
+
+    #hud-items {
+      display: flex; flex-direction: row-reverse; gap: 6px;
+      overflow: hidden;
+      max-width: 0;
+      opacity: 0;
+      transition: max-width 0.25s ease, opacity 0.2s ease;
+    }
+    #hud-items.open {
+      max-width: 300px;
+      opacity: 1;
+    }
+
+    #hud-items button {
+      white-space: nowrap;
+      background: rgba(0,0,0,0.65); border: 1px solid #444;
+      color: #ccc; border-radius: 4px; cursor: pointer;
+      padding: 4px 10px; font-size: 0.75rem; outline: none;
+      transition: border-color 0.15s, color 0.15s;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ── OSK inputs ─────────────────────────────────────────────────── -->
+  <div class="osk-input-container">
+    <input type="text"     id="osk-input-text"      class="osk-input" tabindex="-1" enterkeyhint="enter">
+  </div>
+  <div class="osk-input-container">
+    <input type="email"    id="osk-input-email"     class="osk-input" tabindex="-1" enterkeyhint="enter">
+  </div>
+  <div class="osk-input-container">
+    <input type="password" id="osk-input-password"  class="osk-input" tabindex="-1">
+  </div>
+  <div class="osk-input-container">
+    <input type="number"   id="osk-input-number"    class="osk-input" tabindex="-1" enterkeyhint="enter">
+  </div>
+  <div class="osk-input-container">
+    <textarea id="osk-input-multiline" class="osk-input" rows="3" tabindex="-1"></textarea>
+  </div>
+
+  <!-- ── Game canvas ──────────────────────────────────────────────────── -->
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="0" autofocus></canvas>
+
+  <!-- ── Loading bar ──────────────────────────────────────────────────── -->
+  <div id="loading" class="hide">
+    <img id="loading-logo" src="assets/public/logo.svg" draggable="false" alt="">
+    <div id="loading-bar">
+      <div id="loading-bar-container">
+        <div id="loading-bar-fill"></div>
+      </div>
+    </div>
+    <span id="loading-text"></span>
+    <button id="loading-retry-button" onclick="location.reload()">Restart</button>
+  </div>
+
+  <!-- ── Error dialog ──────────────────────────────────────────────────── -->
+  <div id="error-dialog-overlay">
+    <div id="dialog-box">
+      <div id="dialog-title">Gw.wasm</div>
+      <div id="dialog-body">
+        <span>A serious error has occurred. You can restart the client or check the details below.</span>
+        <div id="dialog-actions">
+          <button class="dialog-button" id="dialog-details">Show details &gt;&gt;</button>
+          <button class="dialog-button" onclick="location.reload()">Restart</button>
+        </div>
+        <textarea id="dialog-details-area" readonly wrap="off"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── HUD (shown after launch) ─────────────────────────────────────── -->
+  <div id="hud">
+    <button id="hud-toggle" title="Menu">⚙</button>
+    <div id="hud-items">
+      <button id="btn-fullscreen">⛶ Fullscreen</button>
+      <button id="btn-netlog">⬡ Net Log</button>
+    </div>
+  </div>
+  <div id="net-log-panel" style="display:none;position:fixed;bottom:8px;right:8px;width:480px;max-height:160px;background:rgba(0,0,0,0.85);border:1px solid #333;border-radius:4px;z-index:61;overflow:hidden">
+    <div style="padding:4px 8px;font-size:0.7rem;color:#555;border-bottom:1px solid #222">Network Log</div>
+    <pre id="net-log" style="margin:0;padding:6px 8px;font-size:0.7rem;color:#3fb950;font-family:monospace;max-height:130px;overflow-y:auto;white-space:pre-wrap;word-break:break-all"></pre>
+  </div>
+
+  <!-- ── Launcher overlay ──────────────────────────────────────────────── -->
+  <div id="launcher">
+    <img id="launcher-logo" src="assets/public/logo.svg" draggable="false" alt="Guild Wars">
+    <h1>GUILD WARS</h1>
+    <div class="launch-card">
+      <div id="variant-badge-row" style="font-size:0.78rem;color:#666;display:flex;align-items:center;gap:0.5rem">
+        <span>WASM:</span>
+        <span id="variant-badge" style="padding:2px 8px;border-radius:3px;font-weight:700"></span>
+        <span id="variant-label"></span>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.5rem;padding:0.2rem 0">
+        <input type="checkbox" id="use-direct" style="width:auto;accent-color:#fe0000">
+        <label for="use-direct" style="margin:0;color:#aaa;font-size:0.82rem;cursor:pointer">
+          Use ArenaNet directly <span style="color:#555">(bypass hosted proxy)</span>
+        </label>
+      </div>
+      <div style="display:flex;align-items:center;gap:0.5rem;padding:0.2rem 0">
+        <input type="checkbox" id="mute-audio" style="width:auto;accent-color:#fe0000">
+        <label for="mute-audio" style="margin:0;color:#aaa;font-size:0.82rem;cursor:pointer">
+          Disable audio
+        </label>
+      </div>
+      <div id="proxy-fields">
+        <div>
+          <label>Patching CDN</label>
+          <input type="text" id="cdn-url" value="">
+        </div>
+        <div>
+          <label>TCP Proxy (WebSocket → TCP)</label>
+          <input type="text" id="proxy-url" value="">
+        </div>
+      </div>
+      <div id="direct-fields" style="display:none">
+        <div>
+          <label>Patching CDN</label>
+          <input type="text" id="cdn-url-direct" value="https://patching.1.arenanetworks.com/" readonly style="color:#555">
+        </div>
+        <div>
+          <label>Access Key</label>
+          <input type="text" id="cdn-key" value="">
+        </div>
+        <div>
+          <label>TCP Proxy (WebSocket → TCP)</label>
+          <input type="text" id="proxy-url-direct" value="wss://tcp-proxy.tweaks.workers.dev/" readonly style="color:#555">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-red"  id="btn-launch">▶ Launch</button>
+        <button class="btn btn-dark" id="btn-popout">⧉ New Window</button>
+      </div>
+
+      <!-- ── Preload section ─────────────────────────────────────────────── -->
+      <div id="preload-section" style="border-top:1px solid #1a1a1a;padding-top:0.75rem;margin-top:0.1rem">
+        <div id="preload-idle">
+          <button class="btn btn-dark" id="btn-preload" style="width:100%;font-size:0.82rem">⬇ Preload game data</button>
+          <p style="font-size:0.7rem;color:#444;text-align:center;margin-top:0.4rem;line-height:1.4">
+            Downloads all assets<span id="preload-size-hint"></span> to browser storage so future logins/travels are instant.
+          </p>
+        </div>
+        <div id="preload-active" style="display:none">
+          <div style="background:#111;border:1px solid #2a2a2a;border-radius:3px;height:8px;overflow:hidden;margin-bottom:0.45rem">
+            <div id="preload-bar-fill" style="height:100%;background:#fe0000;width:0%;transition:width 0.15s linear"></div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span id="preload-status" style="font-size:0.72rem;color:#888"></span>
+            <button id="btn-preload-cancel" style="font-size:0.7rem;color:#fe0000;background:none;border:none;cursor:pointer;padding:0">Cancel</button>
+          </div>
+        </div>
+        <div id="preload-done" style="display:none;font-size:0.75rem;color:#3fb950;text-align:center;padding:0.3rem 0">
+          ✓ All game data cached
+        </div>
+        <div id="preload-error" style="display:none;font-size:0.75rem;color:#fe0000;text-align:center;padding:0.3rem 0"></div>
+      </div>
+
+      <p class="hint-text" id="hint-proxy">
+        Served via <code id="hint-origin"></code> - using hosted proxy
+      </p>
+      <p class="hint-text" id="hint-direct" style="display:none">
+        Direct mode: CDN and login go straight to ArenaNet.<br>
+        Requires insecure CORS to be allowed in your browser (--disable-web-security on Chrome).
+      </p>
+      <p class="hint-text" style="border-top:1px solid #1a1a1a;padding-top:0.6rem;margin-top:0.1rem">
+        <a href="gw-wasm-downloader.html" target="_blank" style="color:#555">WASM Downloader</a>
+      </p>
+    </div>
+  </div>
+
+  <script>
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Configuration
+  // ═══════════════════════════════════════════════════════════════════════════
+  const AUTO_LAUNCH = new URLSearchParams(location.search).has('auto');
+
+  // JSPI is not supported on iOS regardless of UA
+  function jspiSupported() {
+    return 'Suspending' in WebAssembly;
+  }
+
+  // ── Proxy / Direct toggle ───────────────────────────────────────────────
+  // Proxy fields always point at the page's own origin (serve.py routes).
+  // Direct fields point straight at ArenaNet — requires CORS or a browser flag.
+  document.getElementById('cdn-url').value   = `${location.origin}/cdn/`;
+  document.getElementById('proxy-url').value = `ws://${location.host}/ws`;
+  document.getElementById('hint-origin').textContent = location.host;
+
+  const $useDirect    = document.getElementById('use-direct');
+  const $proxyFields  = document.getElementById('proxy-fields');
+  const $directFields = document.getElementById('direct-fields');
+  const $hintProxy    = document.getElementById('hint-proxy');
+  const $hintDirect   = document.getElementById('hint-direct');
+
+  function applyDirectToggle() {
+    const direct = $useDirect.checked;
+    $proxyFields.style.display  = direct ? 'none'  : '';
+    $directFields.style.display = direct ? ''      : 'none';
+    $hintProxy.style.display    = direct ? 'none'  : '';
+    $hintDirect.style.display   = direct ? ''      : 'none';
+  }
+  $useDirect.addEventListener('change', applyDirectToggle);
+  applyDirectToggle();
+
+  // Populate access key from server config (loaded from .env)
+  if (location.protocol !== 'file:') {
+    fetch('/config').then(r => r.json()).then(cfg => {
+      if (cfg.accessKey) document.getElementById('cdn-key').value = cfg.accessKey;
+    }).catch(() => {});
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // DOM refs
+  // ═══════════════════════════════════════════════════════════════════════════
+  const $launcher       = document.getElementById('launcher');
+  const $variantBadge   = document.getElementById('variant-badge');
+  const $variantLabel   = document.getElementById('variant-label');
+  const $btnLaunch      = document.getElementById('btn-launch');
+  const $btnPopout      = document.getElementById('btn-popout');
+  const $loading        = document.getElementById('loading');
+  const $loadingFill    = document.getElementById('loading-bar-fill');
+  const $loadingText    = document.getElementById('loading-text');
+  const $loadingRetry   = document.getElementById('loading-retry-button');
+  const $hud            = document.getElementById('hud');
+  const $errorOverlay   = document.getElementById('error-dialog-overlay');
+  const $dialogDetails  = document.getElementById('dialog-details');
+  const $detailsArea    = document.getElementById('dialog-details-area');
+
+  // Show detected variant in launcher
+  if (jspiSupported()) {
+    $variantBadge.textContent = 'JSPI';
+    $variantBadge.style.cssText += 'background:#1b4332;color:#3fb950';
+    $variantLabel.textContent = 'Gw.jspi.wasm - native async (faster)';
+  } else {
+    $variantBadge.textContent = 'Asyncify';
+    $variantBadge.style.cssText += 'background:#1f3a5f;color:#79c0ff';
+    $variantLabel.textContent = 'Gw.wasm - fallback (all browsers)';
+  }
+
+  $dialogDetails.addEventListener('click', () => {
+    $detailsArea.style.display = 'block';
+    $dialogDetails.style.visibility = 'hidden';
+  });
+
+  // ── HUD toggle ────────────────────────────────────────────────────────
+  const $hudToggle = document.getElementById('hud-toggle');
+  const $hudItems  = document.getElementById('hud-items');
+  $hudToggle.addEventListener('click', () => {
+    const open = $hudItems.classList.toggle('open');
+    $hudToggle.classList.toggle('open', open);
+  });
+
+  document.getElementById('btn-fullscreen').addEventListener('click', () => {
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+    else document.exitFullscreen();
+  });
+  document.addEventListener('fullscreenchange', () => {
+    document.getElementById('btn-fullscreen').textContent =
+      document.fullscreenElement ? '⛶ Exit' : '⛶ Fullscreen';
+  });
+
+  document.getElementById('btn-netlog').addEventListener('click', () => {
+    const p = document.getElementById('net-log-panel');
+    p.style.display = p.style.display === 'none' ? 'block' : 'none';
+  });
+
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Loading UI helpers
+  // ═══════════════════════════════════════════════════════════════════════════
+  function showLoading() {
+    $loading.classList.remove('hide');
+  }
+  function setProgress(frac) {
+    $loadingFill.style.backgroundImage = 'none';
+    $loadingFill.style.width = (Math.min(1, Math.max(0, frac)) * 100).toFixed(1) + '%';
+  }
+  function setStatusText(text) {
+    $loadingText.textContent = text || '';
+  }
+  function setErrorState(text) {
+    $loadingFill.style.backgroundImage =
+      'repeating-linear-gradient(-45deg,#fe0000,#fe0000 10px,#000 10px,#000 20px)';
+    if ($loadingFill.style.width === '0%') $loadingFill.style.width = '100%';
+    $loadingText.textContent = text || '';
+    $loadingRetry.style.visibility = 'visible';
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VFS — Manifest & Chunk Loader
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  class VfsFile {
+    constructor(manifest, parent, name, size, chunkHashes) {
+      this.manifest = manifest; this.parent = parent; this.name = name;
+      this.size = size; this.chunkHashes = chunkHashes;
+    }
+    getChunkRange(offset, bytes) {
+      if (offset < 0 || offset + bytes > this.size)
+        throw new Error(`Range out of bounds: ${offset}+${bytes} > ${this.size}`);
+      return {
+        first: Math.floor(offset / this.manifest.chunkSize),
+        last:  Math.floor((offset + bytes - 1) / this.manifest.chunkSize),
+      };
+    }
+  }
+
+  class VfsDir {
+    constructor(manifest, parent, name) {
+      this.manifest = manifest; this.parent = parent; this.name = name;
+      this.children = {}; this.dirs = []; this.files = [];
+    }
+    *allFiles() {
+      for (const f of this.files) yield f;
+      for (const d of this.dirs) yield* d.allFiles();
+    }
+  }
+
+  class VfsManifest {
+    constructor(json) {
+      if (json.version != 1)
+        throw new Error(`Unsupported manifest version: ${json.version}`);
+      this.compression = json.compressionMode;
+      this.chunkSize = json.chunkSize;
+      this.root = new VfsDir(this, null, '');
+      this._parse(json);
+    }
+    _parse(json) {
+      const dirs = [this.root];
+      for (const d of (json.directories || [])) {
+        const parent = d.parentIndex ? dirs[d.parentIndex] : this.root;
+        const dir = new VfsDir(this, parent, d.name);
+        dirs.push(dir);
+        parent.children[d.name] = dir;
+        parent.dirs.push(dir);
+      }
+      for (const f of (json.files || [])) {
+        const parent = f.parentIndex ? dirs[f.parentIndex] : this.root;
+        const file = new VfsFile(this, parent, f.name, f.size, f.chunkHashes);
+        parent.children[f.name] = file;
+        parent.files.push(file);
+      }
+    }
+    find(path) {
+      path = path.replace(/\\/g, '/');
+      const parts = path.split('/').filter(p => p && p !== '.');
+      let node = this.root;
+      for (const part of parts) {
+        if (!(node instanceof VfsDir) || !node.children[part]) return null;
+        node = node.children[part];
+      }
+      return node instanceof VfsFile ? node : null;
+    }
+  }
+
+  const MAX_CONCURRENT = 8;
+  const MAX_CHUNK_RETRIES = 4;
+  const MAX_CHUNK_CACHE = 16 * 1024 * 1024;
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // VfsStorage — IndexedDB chunk cache
+  // Uses the same DB name "GwWeb-image" and schema as the original mobile app
+  // so any data already cached there is reused automatically.
+  // ═══════════════════════════════════════════════════════════════════════════
+  class VfsStorage {
+    static DB_VERSION   = 1;
+    static MAX_RETRIES  = 1;
+    static DB_NAME      = 'GwWeb-image';
+
+    constructor() {
+      this._db       = null;
+      this._hashes   = new Map(); // hash → byteLength (in-memory index)
+      // Single-writer queue: IDB readwrite transactions must not overlap or the
+      // browser queues them all in memory simultaneously. We serialise writes so
+      // at most one chunk buffer is held by an in-flight IDB transaction at a time.
+      this._writeQueue   = [];
+      this._writeActive  = false;
+      this._drainWaiters = []; // resolve callbacks waiting for the queue to empty
+    }
+
+    // Call once after manifest is parsed. Primes _hashes and evicts orphans.
+    async sync(allHashes /* Map<hash, size> */) {
+      const db = await this._open();
+      this._hashes.clear();
+      const orphans = [];
+      await new Promise((res, rej) => {
+        const tx = db.transaction([VfsStorage.DB_NAME], 'readonly');
+        tx.onerror = e => rej(e.target?.error);
+        tx.objectStore(VfsStorage.DB_NAME).getAllKeys().onsuccess = e => {
+          for (const key of e.target.result) {
+            if (allHashes.has(key)) this._hashes.set(key, allHashes.get(key));
+            else orphans.push(key);
+          }
+          res();
+        };
+      });
+      // Delete orphans sequentially — same reason as the write queue above
+      for (const k of orphans) await this._delete(k);
+      console.log(`[VFS cache] ${this._hashes.size} chunks cached, ${orphans.length} orphans removed`);
+    }
+
+    contains(hash) { return this._hashes.has(hash); }
+
+    load(hash) {
+      return this._withRetry('load', (db, res, rej) => {
+        const tx = db.transaction([VfsStorage.DB_NAME], 'readonly');
+        tx.onabort = e => rej(e.target?.error);
+        let val;
+        tx.oncomplete = () => val ? res(val) : rej(new Error(`chunk not found: ${hash}`));
+        tx.objectStore(VfsStorage.DB_NAME).get(hash).onsuccess = e => {
+          if (e.target.result) val = new Uint8Array(e.target.result);
+        };
+      });
+    }
+
+    store(hash, data) {
+      // Enqueue rather than write immediately — only one IDB readwrite transaction
+      // runs at a time so we never hold multiple chunk buffers in limbo.
+      return new Promise((res, rej) => {
+        this._writeQueue.push({ hash, data, res, rej });
+        this._drainQueue();
+      });
+    }
+
+    // Resolves when the write queue is empty and no write is in-flight.
+    // Call after preload() fetches complete to ensure IDB is fully committed.
+    drain() {
+      if (!this._writeActive && this._writeQueue.length === 0) return Promise.resolve();
+      return new Promise(res => this._drainWaiters.push(res));
+    }
+
+    _drainQueue() {
+      if (this._writeActive || this._writeQueue.length === 0) {
+        // Queue just became empty — wake any drain() waiters
+        if (!this._writeActive && this._drainWaiters.length) {
+          const ws = this._drainWaiters.splice(0);
+          for (const w of ws) w();
+        }
+        return;
+      }
+      this._writeActive = true;
+      const item = this._writeQueue.shift();
+      const { hash, res, rej } = item;
+      const byteLen = item.data.length;
+      // Use a let so we can null it after IDB's structured clone — this lets the
+      // GC collect the original buffer while the IDB transaction is still open.
+      let data = item.data;
+      item.data = null; // release the queue item's reference too
+      this._withRetry('store', (db, innerRes, innerRej) => {
+        const tx = db.transaction([VfsStorage.DB_NAME], 'readwrite');
+        tx.onabort = e => innerRej(e.target?.error);
+        tx.oncomplete = () => { this._hashes.set(hash, byteLen); innerRes(); };
+        tx.objectStore(VfsStorage.DB_NAME).put(data, hash);
+        data = null; // IDB has structurally cloned it — release our reference
+      }).then(res, rej).finally(() => {
+        this._writeActive = false;
+        this._drainQueue();
+      });
+    }
+
+    _delete(hash) {
+      return this._withRetry('delete', (db, res, rej) => {
+        const tx = db.transaction([VfsStorage.DB_NAME], 'readwrite');
+        tx.onabort = e => rej(e.target?.error);
+        tx.oncomplete = () => { this._hashes.delete(hash); res(); };
+        tx.objectStore(VfsStorage.DB_NAME).delete(hash);
+      });
+    }
+
+    async _withRetry(op, fn) {
+      let lastErr;
+      for (let attempt = 0; attempt <= VfsStorage.MAX_RETRIES; attempt++) {
+        if (attempt > 0)
+          console.warn(`[VFS cache] IndexedDB retry ${attempt}/${VfsStorage.MAX_RETRIES} for ${op}: ${lastErr}`);
+        try {
+          return await new Promise(async (res, rej) => fn(await this._open(), res, rej));
+        } catch(e) { lastErr = e; }
+      }
+      throw lastErr;
+    }
+
+    async _open() {
+      if (this._db) return this._db;
+      const idb = indexedDB || window.mozIndexedDB || window.webkitIndexedDB;
+      if (!idb) throw new Error('IndexedDB not available');
+      const req = idb.open(VfsStorage.DB_NAME, VfsStorage.DB_VERSION);
+      const db = await new Promise((res, rej) => {
+        req.onupgradeneeded = e => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(VfsStorage.DB_NAME))
+            db.createObjectStore(VfsStorage.DB_NAME);
+        };
+        req.onsuccess = () => res(req.result);
+        req.onerror   = e => rej(e.target?.error);
+      });
+      db.onclose = () => { console.warn('[VFS cache] IndexedDB closed'); this._db = null; };
+      this._db = db;
+      return db;
+    }
+  }
+
+  class VfsImage {
+    constructor(manifest, remoteRoot, customHeaders, storage) {
+      this.manifest = manifest;
+      this._root = remoteRoot.endsWith('/') ? remoteRoot : remoteRoot + '/';
+      this._headers = customHeaders || {};
+      this._storage = storage || null;      // VfsStorage instance (optional)
+      this._handleSeq = 1;
+      this._handleToFile = new Map();   // handle → VfsFile
+      this._fileRefCount = new Map();   // VfsFile → refCount
+      // In-memory chunk cache (LRU-ish)
+      this._chunkCache = new Map();
+      this._chunkCacheBytes = 0;
+      this._pendingFetches = new Map(); // hash → Promise<Uint8Array>  (dedup: IDB + network)
+      this._networkFetching = new Set(); // active network fetch Promises (concurrency gate)
+    }
+
+    // ── Public image API (called by Gw.wasm via Module.image) ────────────
+    // Strip the "app:" mount prefix the WASM prepends to all paths
+    // (e.g. "app:/Gw.snapshot" → "/Gw.snapshot" → manifest finds "Gw.snapshot")
+    _stripMount(path) {
+      return typeof path === 'string' ? path.replace(/^[^/]+:/, '') : path;
+    }
+    open(path) {
+      const file = this.manifest.find(this._stripMount(path));
+      if (!file) return 0;
+      const h = this._handleSeq++;
+      this._handleToFile.set(h, file);
+      this._fileRefCount.set(file, (this._fileRefCount.get(file) || 0) + 1);
+      return h;
+    }
+    close(handle) {
+      const file = this._handleToFile.get(handle);
+      if (!file) return;
+      this._handleToFile.delete(handle);
+      const rc = (this._fileRefCount.get(file) || 1) - 1;
+      if (rc <= 0) this._fileRefCount.delete(file);
+      else this._fileRefCount.set(file, rc);
+    }
+    fileSize(handle) {
+      return this._getFile(handle).size;
+    }
+    isCached(_handle, _offset, _size) {
+      // On-demand mode: report everything as accessible (will fetch on readAsync)
+      return 1;
+    }
+    async cacheAsync(handle, offset, size, onProgress) {
+      // Eagerly prefetch the chunks so they're in the memory cache
+      const file = this._getFile(handle);
+      const { first, last } = file.getChunkRange(offset, size);
+      const tasks = [];
+      for (let i = first; i <= last; i++)
+        tasks.push(this._getChunk(file.chunkHashes[i]).then(data => {
+          onProgress && onProgress(data.length);
+        }));
+      await Promise.all(tasks);
+    }
+    async readAsync(handle, offset, _heapBuf, bufPtr, bytes) {
+      const file = this._getFile(handle);
+      await this._readChunks(file, offset, bufPtr, bytes);
+    }
+    // ── Preload all uncached chunks into IndexedDB ────────────────────────
+    // Iterates every file in the manifest, builds the list of chunks not yet
+    // in IDB, and fetches them with the normal concurrency limit.
+    // Call with an AbortSignal to support cancellation.
+    async preload(signal, onProgress) {
+      // Build hash → decompressed-size map for every unique uncached chunk.
+      // For full chunks the size is manifest.chunkSize; the last chunk of each
+      // file may be smaller.
+      const toFetch = new Map();
+      for (const file of this.manifest.root.allFiles()) {
+        const n = file.chunkHashes.length;
+        for (let i = 0; i < n; i++) {
+          const hash = file.chunkHashes[i];
+          if (toFetch.has(hash) || this._storage?.contains(hash) || this._chunkCache.has(hash))
+            continue;
+          const size = (i === n - 1)
+            ? Math.max(1, file.size - i * this.manifest.chunkSize)
+            : this.manifest.chunkSize;
+          toFetch.set(hash, size);
+        }
+      }
+
+      const hashes     = [...toFetch.keys()];
+      const totalBytes = [...toFetch.values()].reduce((a, b) => a + b, 0);
+      let   doneBytes  = 0;
+      onProgress?.(doneBytes, totalBytes, 0, hashes.length);
+
+      let idx = 0;
+      const active = new Set();
+
+      const startNext = () => {
+        if (signal?.aborted || idx >= hashes.length) return;
+        const hash = hashes[idx++];
+        const p = this._getChunk(hash).then(data => {
+          doneBytes += data.length;
+          onProgress?.(doneBytes, totalBytes, idx, hashes.length);
+        }).finally(() => active.delete(p));
+        active.add(p);
+      };
+
+      // Fill up to concurrency limit
+      while (active.size < MAX_CONCURRENT && idx < hashes.length) startNext();
+
+      while (active.size > 0) {
+        if (signal?.aborted) break;
+        await Promise.race(active);
+        while (active.size < MAX_CONCURRENT && idx < hashes.length && !signal?.aborted)
+          startNext();
+      }
+
+      if (signal?.aborted) throw new DOMException('Preload cancelled', 'AbortError');
+
+      // All fetches are done, but store() is fire-and-forget inside _fetchChunk.
+      // Wait for the write queue to fully drain so IDB is committed before the
+      // caller shows "done" and the user can launch the game.
+      if (this._storage) await this._storage.drain();
+    }
+
+    // ── Load a named file fully (used by loader for Gw.js / version.json) ──
+    async load(name, onProgress) {
+      const file = this.manifest.find(name);
+      if (!file) throw new Error(`File not found in image: ${name}`);
+      const out = new Uint8Array(file.size);
+      let written = 0;
+      await this._readChunks(file, 0, null, file.size, (off, data) => {
+        out.set(data, off);
+        written += data.length;
+        onProgress && onProgress(written, file.size);
+      });
+      return out;
+    }
+    fileExists(name) {
+      return this.manifest.find(name) !== null;
+    }
+    // ── Internal ───────────────────────────────────────────────────────────
+    _getFile(handle) {
+      const f = this._handleToFile.get(handle);
+      if (!f) throw new Error(`Invalid image handle: ${handle}`);
+      return f;
+    }
+    async _readChunks(file, offset, bufPtr, bytes, onCopy) {
+      if (bytes === 0) return;
+      const { first, last } = file.getChunkRange(offset, bytes);
+      const tasks = [];
+      let bytesDone = 0;
+      for (let ci = first; ci <= last; ci++) {
+        const chunkIdx = ci;
+        tasks.push(this._getChunk(file.chunkHashes[chunkIdx]).then(chunk => {
+          // Determine slice within this chunk
+          const chunkStart = chunkIdx * this.manifest.chunkSize;
+          const sliceFrom = Math.max(0, offset - chunkStart);
+          const sliceTo   = Math.min(chunk.length, offset + bytes - chunkStart);
+          const slice = chunk.subarray(sliceFrom, sliceTo);
+          const dstOff = chunkStart + sliceFrom - offset;
+          if (onCopy) {
+            onCopy(dstOff, slice);
+          } else {
+            // Write to Module.HEAPU8 at bufPtr + dstOff
+            const heap = globalThis.Module?.HEAPU8;
+            if (heap) new Uint8Array(heap.buffer, bufPtr + dstOff, slice.length).set(slice);
+          }
+        }));
+      }
+      await Promise.all(tasks);
+    }
+    async _getChunk(hash) {
+      // 1. In-memory LRU cache
+      const cached = this._chunkCache.get(hash);
+      if (cached) {
+        this._chunkCache.delete(hash);
+        this._chunkCache.set(hash, cached);
+        return cached;
+      }
+      // 2. Coalesce concurrent requests for the same hash
+      if (this._pendingFetches.has(hash))
+        return this._pendingFetches.get(hash);
+
+      // 3. IndexedDB (persisted across refreshes)
+      if (this._storage?.contains(hash)) {
+        const p = this._storage.load(hash).then(data => {
+          this._cacheChunk(hash, data);
+          return data;
+        }).catch(() => this._fetchChunk(hash));
+        this._pendingFetches.set(hash, p);
+        p.finally(() => this._pendingFetches.delete(hash));
+        return p;
+      }
+
+      // 4. Network fetch — wait if MAX_CONCURRENT in-flight, then re-check dedup
+      while (this._networkFetching.size >= MAX_CONCURRENT)
+        await Promise.race(this._networkFetching);
+      if (this._pendingFetches.has(hash))
+        return this._pendingFetches.get(hash);
+
+      const p = this._fetchChunk(hash);
+      this._networkFetching.add(p);
+      p.finally(() => this._networkFetching.delete(p));
+      this._pendingFetches.set(hash, p);
+      p.finally(() => this._pendingFetches.delete(hash));
+      return p;
+    }
+    async _fetchChunk(hash, attempt = 0) {
+      const url = this._root + hash + '.bin';
+      try {
+        const resp = await fetch(url, { method: 'GET', headers: this._headers });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status} for ${hash}`);
+        let body = resp.body;
+        if (this.manifest.compression === 'gzip')
+          body = body.pipeThrough(new DecompressionStream('gzip'));
+        const buf = await new Response(body).arrayBuffer();
+        const data = new Uint8Array(buf);
+        this._cacheChunk(hash, data);
+        // Persist to IndexedDB in the background — don't await, don't block the game
+        this._storage?.store(hash, data).catch(e =>
+          console.warn(`[VFS cache] Failed to store ${hash}: ${e}`));
+        return data;
+      } catch (e) {
+        if (attempt < MAX_CHUNK_RETRIES) {
+          console.warn(`Chunk fetch retry ${attempt + 1}/${MAX_CHUNK_RETRIES}: ${hash}`);
+          return this._fetchChunk(hash, attempt + 1);
+        }
+        throw e;
+      }
+    }
+    _cacheChunk(hash, data) {
+      // Evict oldest entries until we have room
+      while (this._chunkCacheBytes + data.length > MAX_CHUNK_CACHE && this._chunkCache.size) {
+        const [k, v] = this._chunkCache.entries().next().value;
+        this._chunkCache.delete(k);
+        this._chunkCacheBytes -= v.length;
+      }
+      this._chunkCache.set(hash, data);
+      this._chunkCacheBytes += data.length;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Credential storage (localStorage, base64-encoded)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const secureStorage = {
+    getCredentials() {
+      try {
+        const s = localStorage.getItem('_gw_cred');
+        if (!s) return Promise.reject('No stored credentials');
+        const { u, p } = JSON.parse(atob(s));
+        return Promise.resolve({ username: u, password: p });
+      } catch { return Promise.reject('Bad credential data'); }
+    },
+    storeCredentials(username, password) {
+      localStorage.setItem('_gw_cred', btoa(JSON.stringify({ u: username, p: password })));
+      return Promise.resolve();
+    },
+    clearCredentials() {
+      localStorage.removeItem('_gw_cred');
+      return Promise.resolve();
+    },
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Network log (visible in HUD)
+  // ═══════════════════════════════════════════════════════════════════════════
+  const $netLog = document.getElementById('net-log');
+  function netLog(msg) {
+    const ts = new Date().toTimeString().slice(0, 8);
+    console.log(`[NET ${ts}] ${msg}`);
+    if ($netLog) {
+      $netLog.textContent += `[${ts}] ${msg}\n`;
+      $netLog.scrollTop = $netLog.scrollHeight;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // WebSocket socket adapter (proxies TCP through Cloudflare worker)
+  // Proxy URL format: wss://proxy-host/?d=gamehost:port
+  // ═══════════════════════════════════════════════════════════════════════════
+  function makeSocketProvider(proxyBase) {
+    // Normalise: strip trailing slash, we add /?d= ourselves
+    proxyBase = proxyBase.replace(/\/?$/, '');
+    return {
+      connect(addr) {
+        const wsUrl = `${proxyBase}/?d=${encodeURIComponent(addr)}`;
+        netLog(`Connecting → ${addr}  (via ${proxyBase})`);
+        const ws = new WebSocket(wsUrl);
+        ws.binaryType = 'arraybuffer';
+        const sock = {
+          onopen: null, onclose: null, onmessage: null,
+          _closed: false,
+          send(data) {
+            // data is a view into WASM memory — copy before the WASM can reuse it
+            const copy = data instanceof Uint8Array ? data.slice() : data;
+            ws.send(copy);
+          },
+          close(hardClose) {
+            if (hardClose) ws.close(1000, 'hard close');
+            else ws.close();
+          },
+        };
+        ws.onopen = () => {
+          netLog(`Connected  ✓ ${addr}`);
+          sock.onopen?.();
+        };
+        ws.onerror = (e) => {
+          netLog(`Error      ✗ ${addr} — check proxy URL and CORS`);
+          console.error('[GW socket error]', wsUrl, e);
+          if (!sock._closed) { sock._closed = true; sock.onclose?.(); }
+        };
+        ws.onclose = (e) => {
+          if (!sock._closed) {
+            netLog(`Closed     ${addr}  code=${e.code}${e.reason ? ' reason=' + e.reason : ''}`);
+            sock._closed = true;
+            sock.onclose?.();
+          }
+        };
+        ws.onmessage = (ev) => {
+          if (!sock.onmessage) return;
+          const data = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : ev.data;
+          sock.onmessage(data);
+        };
+        return sock;
+      },
+    };
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Main launch function
+  // ═══════════════════════════════════════════════════════════════════════════
+  async function launch() {
+    const useJspi = jspiSupported();
+    const direct   = $useDirect.checked;
+    const cdnRoot  = (direct
+      ? document.getElementById('cdn-url-direct').value
+      : document.getElementById('cdn-url').value
+    ).trim().replace(/\/?$/, '/');
+    // Access key only sent when going directly to ArenaNet; proxy injects it server-side
+    const cdnHeaders = direct ? { 'X-Access-Key': document.getElementById('cdn-key').value.trim() } : {};
+    const proxyUrl   = direct
+      ? document.getElementById('proxy-url-direct').value.trim()
+      : document.getElementById('proxy-url').value.trim();
+    const socketProvider = makeSocketProvider(proxyUrl);
+
+    // Hide launcher, show loading
+    $launcher.classList.add('hidden');
+    setTimeout(() => { $launcher.style.display = 'none'; }, 500);
+    $hud.classList.add('show');
+    showLoading();
+    setStatusText('Connecting…');
+    setProgress(0);
+
+    // ── 1. Fetch manifest ──────────────────────────────────────────────────
+    let manifest;
+    try {
+      setStatusText('Loading manifest…');
+      const resp = await fetch(cdnRoot + 'manifest.json', { headers: cdnHeaders });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      manifest = new VfsManifest(json);
+      console.log(`[GW] Manifest loaded: ${json.compressionMode}, chunkSize=${json.chunkSize}`);
+    } catch (e) {
+      console.error('[GW] Manifest fetch failed:', e);
+      setErrorState('Error loading manifest — check CDN URL and CORS');
+      return;
+    }
+
+    // ── 2. Create VFS image + persistent IndexedDB chunk cache ───────────
+    setStatusText('Opening cache…');
+    const storage = new VfsStorage();
+    // Build the full hash→size map from the manifest and sync IDB:
+    // this primes the in-memory index and evicts chunks from old builds
+    const allHashes = new Map();
+    for (const file of manifest.root.allFiles())
+      for (const hash of file.chunkHashes)
+        allHashes.set(hash, file.size);
+    try {
+      await storage.sync(allHashes);
+    } catch(e) {
+      console.warn('[VFS cache] IndexedDB unavailable, falling back to network-only:', e);
+    }
+    const image = new VfsImage(manifest, cdnRoot, cdnHeaders, storage);
+
+    // ── 3. Build Module object ─────────────────────────────────────────────
+    const canvas = document.getElementById('canvas');
+    const isMobile = /android|iphone|ipad|mobile/i.test(navigator.userAgent)
+                  || navigator.maxTouchPoints > 0;
+
+    const jsFile   = useJspi ? 'Gw.jspi.js'   : 'Gw.js';
+    const wasmFile = useJspi ? 'Gw.jspi.wasm'  : 'Gw.wasm';
+
+    window.Module = {
+      canvas,
+      isMobile,
+      oskIsModal: isMobile,
+      oskInput: {
+        text:      document.getElementById('osk-input-text'),
+        email:     document.getElementById('osk-input-email'),
+        password:  document.getElementById('osk-input-password'),
+        number:    document.getElementById('osk-input-number'),
+        multiline: document.getElementById('osk-input-multiline'),
+      },
+
+      // ── VFS ───────────────────────────────────────────────────────────
+      image,
+
+      // ── Startup callbacks ─────────────────────────────────────────────
+      getPatchMode(_imagePath, _offsets, _sizes) {
+        return Promise.resolve('onDemand');
+      },
+      // Running totals for the downloading stage — the WASM reports per-batch
+      // bytes, not a cumulative figure, so we accumulate them ourselves.
+      _dlReceived: 0,
+      _dlTotal: 0,
+      setStartupProgress(stage, progress, currentBytes, totalBytes, totalFiles) {
+        if (stage === 'complete') {
+          setProgress(1);
+          setStatusText('');
+          $loading.classList.add('hide');
+          return;
+        }
+        setProgress(progress / 100);
+        if (stage === 'connecting')    setStatusText('Connecting to game server…');
+        else if (stage === 'updating') setStatusText('Updating…');
+        else if (stage === 'downloading') {
+          // currentBytes = bytes received this batch
+          // totalBytes   = total bytes for this batch
+          // Accumulate into running totals; only grow _dlTotal (never shrink it
+          // as batches finish so the display stays monotonically increasing).
+          Module._dlReceived += currentBytes;
+          if (totalBytes > 0) Module._dlTotal = Math.max(Module._dlTotal, Module._dlReceived + (totalBytes - currentBytes));
+          const done  = (Module._dlReceived / 1048576).toFixed(1);
+          const total = Module._dlTotal > 0 ? (Module._dlTotal / 1048576).toFixed(1) : '?';
+          setStatusText(`Downloading game data… ${done} / ${total} MB`);
+        }
+      },
+      handleFatalReadError() {
+        const msg = 'A fatal read error occurred. The game will restart.';
+        $detailsArea.textContent = msg;
+        $errorOverlay.classList.add('show');
+        return Promise.resolve();
+      },
+
+      // ── WASM instantiation + OffscreenCanvas rendering setup ──────────
+      //   - wraps EGL imports for OffscreenCanvas rendering (no main-thread stall)
+      //   - loads WASM bytes from the VFS image (CDN chunks, cached in IDB)
+      //     so updates are automatic — no local files/ needed
+      instantiateWasm(imports, onSuccess) {
+        // Wrap eglCreateContext: redirect WebGL to an OffscreenCanvas.
+        const origCreate = imports.env.eglCreateContext;
+        imports.env.eglCreateContext = function(...args) {
+          const c = Module.canvas;
+          c.offscreen = new OffscreenCanvas(c.width || window.innerWidth, c.height || window.innerHeight);
+          Module.canvas = c.offscreen;
+          const result = origCreate(...args);
+          Module.canvas = c;
+          Module.canvas.context = Module.canvas.getContext('bitmaprenderer');
+          return result;
+        };
+
+        // Wrap eglSwapBuffers: blit each frame to the visible canvas.
+        const origSwap = imports.env.eglSwapBuffers;
+        let firstFrame = true;
+        imports.env.eglSwapBuffers = function(...args) {
+          const ok = origSwap(...args);
+          if (ok && Module.canvas.offscreen) {
+            Module.canvas.context.transferFromImageBitmap(
+              Module.canvas.offscreen.transferToImageBitmap()
+            );
+          }
+          if (firstFrame) {
+            firstFrame = false;
+            document.getElementById('loading')?.classList.add('hide');
+          }
+          return ok;
+        };
+
+        // Wrap canvas resize to keep OffscreenCanvas in sync.
+        const origSetSize = imports.env.emscripten_set_canvas_element_size;
+        if (origSetSize) {
+          imports.env.emscripten_set_canvas_element_size = function(target, w, h) {
+            const result = origSetSize(target, w, h);
+            if (result === 0 && Module.canvas.offscreen) {
+              Module.canvas.offscreen.width  = w;
+              Module.canvas.offscreen.height = h;
+            }
+            return result;
+          };
+        }
+
+        // Load WASM from VFS (CDN chunks → IDB cache), same as _instantiateRemoteWasm.
+        setStatusText('Loading game client…');
+        image.load(wasmFile, (done, total) => {
+          setProgress(0.1 + 0.85 * (done / total));
+        }).then(bytes => {
+          const blob     = new Blob([bytes], { type: 'application/wasm' });
+          const response = new Response(blob, { status: 200, headers: { 'Content-Type': 'application/wasm' } });
+          Object.defineProperty(response, 'url', { value: `image:///${wasmFile}` });
+          return WebAssembly.instantiateStreaming(response, imports);
+        }).then(r => onSuccess(r.instance, r.module))
+          .catch(err => {
+            console.error('[GW] WASM instantiation failed:', err);
+            setErrorState('Failed to load game client');
+          });
+
+        return {}; // Gw.js expects a synchronous {} return
+      },
+
+      // ── Platform services ─────────────────────────────────────────────
+      browser: {
+        open(url) { window.open(url, '_blank', 'noopener'); },
+      },
+      dns: {
+        // On web the TCP proxy does DNS; pass hostname straight through
+        resolve(hostname) {
+          netLog(`DNS resolve: ${hostname}`);
+          return Promise.resolve(hostname);
+        },
+      },
+      socket: socketProvider,
+      secureStorage,
+      shop: null,
+      adProvider: null,
+      ageSignals: null,
+      nativeAccount: null,
+
+      // ── Emscripten hooks ──────────────────────────────────────────────
+      print:    (t) => console.log('[GW]', t),
+      printErr: (t) => console.error('[GW]', t),
+      onAbort:  (what) => {
+        let msg = `Game client aborted: ${what}`;
+        if (what?.stack) msg += '\n' + what.stack;
+        $detailsArea.textContent = msg;
+        $errorOverlay.classList.add('show');
+      },
+    };
+
+    // On mobile: OSK containers are shown/hidden by the game via focus.
+    // On desktop: containers stay visually hidden (off-screen) but remain
+    // focusable so the game can activate them for text input (login, chat, etc.).
+    // oskIsModal:false means the game uses non-modal mode and forwards key
+    // events back to the canvas rather than waiting for a submit/dismiss.
+    if (!isMobile) {
+      for (const el of document.querySelectorAll('.osk-input-container')) {
+        el.style.position = 'fixed';
+        el.style.top = '-9999px';
+        el.style.zIndex = '0';
+      }
+    }
+
+    for (const key of Object.keys(window.Module.oskInput)) {
+      const el = window.Module.oskInput[key];
+      el.addEventListener('focus', () => {
+        if (window.Module.oskActiveInput !== el) el.blur();
+      });
+    }
+
+    canvas.addEventListener('pointerdown', () => {
+      if (!window.Module.oskIsActive) canvas.focus();
+    }, true);
+
+    // ── 4. Patch XHR to fix WASM API URL routing ─────────────────────────
+    // Gw.wasm builds XHR URLs using window.location.hostname (no port) with https,
+    // e.g. "https://192.168.1.10/webgate/..." — wrong scheme and missing port.
+    // Rewrite any same-host /webgate/ or /account/ URL to the actual page origin.
+    const _xhrOpen = XMLHttpRequest.prototype.open;
+    const _localOrigin = window.location.origin; // e.g. http://192.168.1.10:8080
+    const _localHost   = window.location.hostname; // just the host, no port
+    // Match http or https, the page's own hostname, any port (or none), /webgate/ or /account/
+    const _xhrRewriteRe = new RegExp(
+      `^https?://${_localHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?::\\d+)?/(webgate|account)/`
+    );
+    XMLHttpRequest.prototype.open = function(method, url, ...rest) {
+      if (typeof url === 'string' && _xhrRewriteRe.test(url)) {
+        const rewritten = _localOrigin + new URL(url, window.location.href).pathname +
+                          (new URL(url, window.location.href).search || '');
+        netLog(`XHR rewrite: ${url}  →  ${rewritten}`);
+        url = rewritten;
+      }
+      return _xhrOpen.call(this, method, url, ...rest);
+    };
+
+    // ── 4b. Audio stub ────────────────────────────────────────────────────
+    if (document.getElementById('mute-audio').checked) {
+      const _Ctx = window.AudioContext || window.webkitAudioContext;
+
+      // Minimal AudioParam stub — Emscripten's WebAL reads .value and calls
+      // scheduling methods on params like positionX, positionY, gain, etc.
+      const audioParam = (v = 0) => ({
+        value: v,
+        setValueAtTime() {}, linearRampToValueAtTime() {},
+        exponentialRampToValueAtTime() {}, setTargetAtTime() {},
+        cancelScheduledValues() {}, cancelAndHoldAtTime() {},
+      });
+
+      // AudioListener stub — accessed via context.listener by Emscripten OpenAL
+      const silentListener = {
+        positionX: audioParam(), positionY: audioParam(), positionZ: audioParam(),
+        forwardX:  audioParam(), forwardY:  audioParam(0), forwardZ: audioParam(-1),
+        upX:       audioParam(), upY:       audioParam(1), upZ:      audioParam(),
+        // legacy non-param API
+        setPosition() {}, setOrientation() {},
+      };
+
+      // Generic audio node stub — covers GainNode, PannerNode, AnalyserNode, etc.
+      const silentNode = () => ({
+        gain:         audioParam(1),
+        playbackRate: audioParam(1),
+        frequency:    audioParam(440),
+        detune:       audioParam(0),
+        buffer: null, loop: false, loopStart: 0, loopEnd: 0,
+        panningModel: 'equalpower', distanceModel: 'inverse',
+        positionX: audioParam(), positionY: audioParam(), positionZ: audioParam(),
+        orientationX: audioParam(1), orientationY: audioParam(), orientationZ: audioParam(),
+        connect() { return silentNode(); }, disconnect() {},
+        start() {}, stop() {},
+        addEventListener() {}, removeEventListener() {}, dispatchEvent() {},
+      });
+
+      const silentDestination = silentNode();
+
+      class SilentAudioContext extends EventTarget {
+        constructor() { super(); this._listener = silentListener; }
+        get state()       { return 'running'; } // 'suspended' can prevent AL init
+        get sampleRate()  { return _Ctx ? new _Ctx().sampleRate : 44100; }
+        get currentTime() { return 0; }
+        get destination() { return silentDestination; }
+        get listener()    { return this._listener; }
+        createGain()               { return silentNode(); }
+        createBufferSource()       { return silentNode(); }
+        createDynamicsCompressor() { return silentNode(); }
+        createPanner()             { return silentNode(); }
+        createStereoPanner()       { return silentNode(); }
+        createAnalyser()           { return silentNode(); }
+        createBiquadFilter()       { return silentNode(); }
+        createConvolver()          { return silentNode(); }
+        createDelay()              { return silentNode(); }
+        createScriptProcessor()    { return silentNode(); }
+        createMediaStreamDestination() { return { stream: new MediaStream(), ...silentNode() }; }
+        createBuffer(ch, len, sr)  {
+          return { numberOfChannels: ch, length: len, sampleRate: sr,
+                   getChannelData() { return new Float32Array(len); },
+                   copyFromChannel() {}, copyToChannel() {} };
+        }
+        decodeAudioData()  { return Promise.resolve(this.createBuffer(2, 1, this.sampleRate)); }
+        resume()           { return Promise.resolve(); }
+        suspend()          { return Promise.resolve(); }
+        close()            { return Promise.resolve(); }
+      }
+      window.AudioContext = window.webkitAudioContext = SilentAudioContext;
+    }
+
+    // ── 5. Load Gw.js / Gw.jspi.js from CDN via VFS image ───────────────
+    // Fetched from the same patching CDN as all other game data (IDB-cached).
+    setStatusText('Loading client…');
+    setProgress(0.05);
+
+    try {
+      const bytes = await image.load(jsFile, (done, total) => {
+        setProgress(0.05 + 0.25 * (done / total));
+      });
+      await new Promise((resolve, reject) => {
+        const blob   = new Blob([bytes], { type: 'application/javascript' });
+        const url    = URL.createObjectURL(blob);
+        const script = document.createElement('script');
+        script.src     = url;
+        script.onload  = () => { URL.revokeObjectURL(url); resolve(); };
+        script.onerror = () => { URL.revokeObjectURL(url); reject(new Error(`Failed to execute ${jsFile}`)); };
+        document.body.appendChild(script);
+      });
+      console.log(`[GW] ${jsFile} loaded from CDN`);
+    } catch (e) {
+      console.error('[GW] Failed to load game script:', e);
+      setErrorState('Failed to load game client script');
+      return;
+    }
+
+    setProgress(0.3);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Preload — downloads all manifest chunks to IndexedDB
+  // ═══════════════════════════════════════════════════════════════════════════
+  const $preloadIdle   = document.getElementById('preload-idle');
+  const $preloadActive = document.getElementById('preload-active');
+  const $preloadDone   = document.getElementById('preload-done');
+  const $preloadError  = document.getElementById('preload-error');
+  const $preloadFill   = document.getElementById('preload-bar-fill');
+  const $preloadStatus = document.getElementById('preload-status');
+
+  let _preloadController = null;
+
+  // Fetch manifest in the background to show the total download size in the hint.
+  // Uses the current CDN/direct setting at the time the launcher is shown.
+  (async () => {
+    try {
+      const direct     = $useDirect.checked;
+      const cdnRoot    = (direct
+        ? document.getElementById('cdn-url-direct').value
+        : document.getElementById('cdn-url').value
+      ).trim().replace(/\/?$/, '/');
+      const cdnHeaders = direct ? { 'X-Access-Key': document.getElementById('cdn-key').value.trim() } : {};
+      const resp = await fetch(cdnRoot + 'manifest.json', { headers: cdnHeaders });
+      if (!resp.ok) return;
+      const json = await resp.json();
+      const mf = new VfsManifest(json);
+      // Sum unique chunk sizes (same dedup logic as preload())
+      const seen = new Map();
+      for (const file of mf.root.allFiles()) {
+        const n = file.chunkHashes.length;
+        for (let i = 0; i < n; i++) {
+          const hash = file.chunkHashes[i];
+          if (!seen.has(hash)) {
+            seen.set(hash, i === n - 1
+              ? Math.max(1, file.size - i * mf.chunkSize)
+              : mf.chunkSize);
+          }
+        }
+      }
+      const totalGB = ([...seen.values()].reduce((a, b) => a + b, 0) / 1073741824).toFixed(1);
+      document.getElementById('preload-size-hint').textContent = ` (~${totalGB} GB)`;
+    } catch { /* non-fatal — hint stays blank */ }
+  })();
+
+  document.getElementById('btn-preload').addEventListener('click', runPreload);
+  document.getElementById('btn-preload-cancel').addEventListener('click', () => {
+    _preloadController?.abort();
+  });
+
+  async function runPreload() {
+    const direct     = $useDirect.checked;
+    const cdnRoot    = (direct
+      ? document.getElementById('cdn-url-direct').value
+      : document.getElementById('cdn-url').value
+    ).trim().replace(/\/?$/, '/');
+    const cdnHeaders = direct
+      ? { 'X-Access-Key': document.getElementById('cdn-key').value.trim() }
+      : {};
+
+    $preloadIdle.style.display   = 'none';
+    $preloadDone.style.display   = 'none';
+    $preloadError.style.display  = 'none';
+    $preloadActive.style.display = '';
+    $preloadStatus.textContent   = 'Loading manifest…';
+    $preloadFill.style.width     = '0%';
+
+    _preloadController = new AbortController();
+    const { signal } = _preloadController;
+
+    try {
+      // 1. Fetch manifest
+      const resp = await fetch(cdnRoot + 'manifest.json', { headers: cdnHeaders, signal });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const json = await resp.json();
+      const manifest = new VfsManifest(json);
+
+      // 2. Open IDB cache and sync with this manifest version
+      const storage = new VfsStorage();
+      const allHashes = new Map();
+      for (const file of manifest.root.allFiles())
+        for (const hash of file.chunkHashes)
+          allHashes.set(hash, file.size);
+      try { await storage.sync(allHashes); } catch {}
+
+      $preloadStatus.textContent = 'Checking cache…';
+
+      // 3. Stream all missing chunks into IDB
+      const image = new VfsImage(manifest, cdnRoot, cdnHeaders, storage);
+      await image.preload(signal, (done, total, chunksIdx, chunksTotal) => {
+        const pct     = total > 0 ? (done / total * 100).toFixed(1) : '0';
+        const doneMB  = (done  / 1048576).toFixed(1);
+        const totalMB = (total / 1048576).toFixed(1);
+        $preloadFill.style.width   = pct + '%';
+        $preloadStatus.textContent = `${doneMB} / ${totalMB} MB`;
+        // When all bytes are fetched but IDB writes are still draining, show that
+        if (done >= total && total > 0) $preloadStatus.textContent = `Saving… ${totalMB} MB`;
+      });
+
+      $preloadActive.style.display = 'none';
+      $preloadDone.style.display   = '';
+    } catch (e) {
+      $preloadActive.style.display = 'none';
+      if (e.name === 'AbortError') {
+        // User cancelled — go back to idle
+        $preloadIdle.style.display = '';
+      } else {
+        console.error('[GW] Preload failed:', e);
+        $preloadError.textContent   = `Preload failed: ${e.message}`;
+        $preloadError.style.display = '';
+        // Auto-reset after 5 s
+        setTimeout(() => {
+          $preloadError.style.display = 'none';
+          $preloadIdle.style.display  = '';
+        }, 5000);
+      }
+    } finally {
+      _preloadController = null;
+    }
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Popout window
+  // ═══════════════════════════════════════════════════════════════════════════
+  $btnPopout.addEventListener('click', () => {
+    const base = location.href.split('?')[0];
+    window.open(
+      `${base}?auto=1`,
+      'gw-game',
+      'width=1280,height=800,resizable=yes,menubar=no,toolbar=no,location=no,status=no'
+    );
+  });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Launch button
+  // ═══════════════════════════════════════════════════════════════════════════
+  $btnLaunch.addEventListener('click', launch);
+
+  // ── Auto-launch when opened as popup ─────────────────────────────────────
+  if (AUTO_LAUNCH) launch();
+  </script>
+</body>
+</html>
